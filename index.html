@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2b2160">
+<meta name="description" content="Course sans fin sur les toits d'une ville futuriste.">
+<title>Toits de Néon</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone.svg">
+<link rel="apple-touch-icon" href="icone-192.png">
+<style>
+  :root { --encre:#170f38; --indigo:#2b2160; --soleil:#ff8a3d; --turquoise:#2fd6c4; --creme:#fff1d6; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  body { background: var(--indigo); color: var(--creme); font: 1rem/1.5 system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  [hidden] { display: none !important; }
+  h1, h2, #score, button { font-family: "Avenir Next Condensed", "Bahnschrift", "Roboto Condensed", sans-serif-condensed, system-ui, sans-serif; font-stretch: condensed; }
+
+  #hud { position: fixed; z-index: 1; inset: max(12px, env(safe-area-inset-top)) 16px auto; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
+  #score { font-size: 2.75rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 var(--encre); }
+  #pieces { font-weight: 700; text-shadow: 0 1px 0 var(--encre); }
+  #boutons { display: flex; gap: 8px; pointer-events: auto; }
+
+  button { min-height: 48px; min-width: 48px; padding: 0 16px; border: 2px solid var(--creme); border-radius: 8px; background: var(--encre); color: var(--creme); font-size: 1.125rem; font-weight: 700; cursor: pointer; }
+  button:focus-visible { outline: 4px solid var(--turquoise); outline-offset: 3px; }
+  .principal { background: var(--soleil); border-color: var(--soleil); color: var(--encre); font-size: 1.75rem; min-height: 64px; width: 100%; }
+
+  .ecran { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 24px 24px max(24px, env(safe-area-inset-bottom)); overflow: auto; }
+  .panneau { width: min(100%, 360px); background: rgb(23 15 56 / .94); border-radius: 16px; padding: 24px; display: grid; gap: 16px; }
+  h1 { font-size: clamp(3rem, 15vw, 4.5rem); line-height: .9; font-weight: 800; }
+  h2 { font-size: 2.25rem; line-height: 1; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; }
+  dt { font-weight: 700; color: var(--turquoise); }
+  @media (max-height: 560px) { .ecran { padding-block: 8px; } .ecran { justify-content: safe center; } h1 { font-size: 2.5rem; } .panneau { padding: 16px; gap: 8px; } }
+</style>
+</head>
+<body>
+<canvas id="toile" aria-label="Piste de course sur les toits" role="img"></canvas>
+
+<header id="hud">
+  <div><p id="score">0</p><p id="pieces">0 pièce</p></div>
+  <div id="boutons">
+    <button id="son" aria-pressed="true">Son activé</button>
+    <button id="pause" hidden>Pause</button>
+  </div>
+</header>
+
+<main>
+  <section class="ecran" id="accueil">
+    <div class="panneau">
+      <h1>Toits de Néon</h1>
+      <p>Courez sur les toits le plus loin possible.</p>
+      <dl>
+        <dt>Glisser ← →</dt><dd>changer de voie</dd>
+        <dt>Glisser ↑</dt><dd>sauter la barrière</dd>
+        <dt>Glisser ↓</dt><dd>passer sous le laser</dd>
+        <dt>Clavier</dt><dd>flèches, P pour la pause</dd>
+      </dl>
+      <button class="principal">Jouer</button>
+      <p id="record-accueil"></p>
+    </div>
+  </section>
+
+  <section class="ecran" id="enpause" hidden>
+    <div class="panneau">
+      <h2>En pause</h2>
+      <button class="principal">Reprendre</button>
+    </div>
+  </section>
+
+  <section class="ecran" id="fin" hidden>
+    <div class="panneau">
+      <h2>Chute !</h2>
+      <p id="bilan" role="status"></p>
+      <button class="principal">Rejouer</button>
+    </div>
+  </section>
+</main>
+
+<script src="jeu.js"></script>
+<script src="rendu.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const toile = $('toile');
+  const dessiner = creerRendu(toile);
+  let partie = Jeu.nouvellePartie(), etat = 'accueil', dernier = 0, finDepuis = 0, finAffichee = 0;
+
+  // Le stockage peut être bloqué (navigation privée) : le jeu continue sans record.
+  const lire = c => { try { return localStorage.getItem(c); } catch { return null; } };
+  const ecrire = (c, v) => { try { localStorage.setItem(c, v); } catch {} };
+  let record = Number(lire('record')) || 0;
+  let son = lire('son') !== 'non';
+  let audio;
+
+  function bip(freq, duree, forme = 'square') {
+    if (!son || !audio) return;
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+    o.type = forme; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + duree);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + duree);
+  }
+
+  function majSon() {
+    $('son').textContent = son ? 'Son activé' : 'Son coupé';
+    $('son').setAttribute('aria-pressed', son);
+  }
+
+  function afficher(nouvel) {
+    etat = nouvel;
+    for (const [id, nom] of [['accueil', 'accueil'], ['enpause', 'pause'], ['fin', 'fin']]) $(id).hidden = etat !== nom;
+    $('pause').hidden = etat !== 'course';
+    if (etat === 'course') document.activeElement.blur();
+    else document.querySelector('.ecran:not([hidden]) .principal').focus();
+  }
+
+  function demarrer() {
+    // Un Espace encore destiné au saut ne doit pas effacer le bilan.
+    if (etat === 'fin' && performance.now() - finAffichee < 600) return;
+    try { audio ||= new AudioContext(); audio.resume(); } catch {}
+    if (etat !== 'pause') partie = Jeu.nouvellePartie();
+    afficher('course');
+  }
+
+  const pause = () => { if (etat === 'course') afficher('pause'); };
+
+  function geste(g) {
+    if (etat !== 'course') return;
+    Jeu.agir(partie, g);
+    if (g === 'haut') bip(330, 0.12, 'triangle');
+    if (g === 'bas') bip(180, 0.12, 'triangle');
+  }
+
+  function terminer() {
+    const s = Jeu.score(partie);
+    const nouveau = s > record;
+    if (nouveau) { record = s; ecrire('record', s); }
+    $('bilan').textContent = `${s} points, ${Math.floor(partie.dist)} m. ` + (nouveau ? 'Nouveau record !' : `Record : ${record}.`);
+    finAffichee = performance.now();
+    afficher('fin');
+  }
+
+  function boucle(t) {
+    const dt = Math.min((t - dernier) / 1000, 0.05) || 0;
+    dernier = t;
+    if (etat === 'course') {
+      for (const e of Jeu.avancer(partie, dt)) {
+        if (e === 'piece') bip(880, 0.09);
+        if (e === 'choc') { bip(90, 0.4, 'sawtooth'); finDepuis = t; etat = 'choc'; $('pause').hidden = true; }
+      }
+    }
+    // Court instant sur l'obstacle avant l'écran de fin, pour voir ce qui a fait tomber.
+    if (etat === 'choc' && t - finDepuis > 600) terminer();
+    dessiner(partie, dt, etat === 'course');
+    const s = Jeu.score(partie), n = partie.pieces;
+    if ($('score').textContent !== String(s)) $('score').textContent = s;
+    const texte = `${n} pièce${n > 1 ? 's' : ''}`;
+    if ($('pieces').textContent !== texte) $('pieces').textContent = texte;
+    requestAnimationFrame(boucle);
+  }
+
+  document.querySelectorAll('.principal').forEach(b => b.addEventListener('click', demarrer));
+  $('pause').addEventListener('click', pause);
+  $('son').addEventListener('click', e => { son = !son; ecrire('son', son ? 'oui' : 'non'); majSon(); if (e.detail) $('son').blur(); }); // detail = 0 au clavier : le focus reste
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+  const touches = { ArrowLeft: 'gauche', ArrowRight: 'droite', ArrowUp: 'haut', ArrowDown: 'bas', ' ': 'haut' };
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === ' ' && e.target.closest('button')) return;
+    if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+      if (etat === 'course') pause(); else if (etat === 'pause') demarrer();
+    } else if (etat === 'course' && touches[e.key]) {
+      e.preventDefault();
+      if (!e.repeat) geste(touches[e.key]);
+    }
+  });
+
+  // Un geste par contact, déclenché dès 24 px sans attendre que le doigt se lève.
+  const departs = new Map(); // une origine par doigt
+  toile.addEventListener('pointerdown', e => { departs.set(e.pointerId, [e.clientX, e.clientY]); toile.setPointerCapture(e.pointerId); });
+  toile.addEventListener('pointermove', e => {
+    const depart = departs.get(e.pointerId);
+    if (!depart) return;
+    const dx = e.clientX - depart[0], dy = e.clientY - depart[1];
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+    geste(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'droite' : 'gauche') : (dy > 0 ? 'bas' : 'haut'));
+    departs.delete(e.pointerId);
+  });
+  for (const fin of ['pointerup', 'pointercancel']) toile.addEventListener(fin, e => departs.delete(e.pointerId));
+
+  majSon();
+  if (record) $('record-accueil').textContent = `Record : ${record} points`;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  requestAnimationFrame(boucle);
+</script>
+</body>
+</html>
