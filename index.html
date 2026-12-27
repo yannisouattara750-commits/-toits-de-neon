@@ -161,7 +161,7 @@
       dessinerCoureur(vue.getContext('2d'), p, 52, 120, 86);
       const acquis = possedes.has(p.id), manque = p.prix - cagnotte;
       nom.textContent = p.nom;
-      texte.append(nom, acquis ? (p.prix ? 'Débloqué' : 'Gratuit') : manque > 0 ? `${cagnotte} sur ${p.prix} pièces` : `${p.prix} pièces`);
+      texte.append(nom, acquis ? (p.prix ? 'Acquis' : 'Gratuit') : manque > 0 ? `${cagnotte} sur ${p.prix} pièces` : `${p.prix} pièces`);
       bouton.textContent = !acquis ? 'Débloquer' : p === perso ? 'Choisi' : 'Choisir';
       bouton.setAttribute('aria-label', `${bouton.textContent} ${p.nom}`);
       bouton.disabled = !acquis && manque > 0;
