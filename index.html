@@ -21,31 +21,44 @@
   #hud { position: fixed; z-index: 1; inset: max(12px, env(safe-area-inset-top)) 16px auto; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
   #score { font-size: 2.75rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 var(--encre); }
   #pieces { font-weight: 700; text-shadow: 0 1px 0 var(--encre); }
+  #bonus { font-weight: 700; color: var(--turquoise); text-shadow: 0 1px 0 var(--encre); }
+  #alerte { position: fixed; inset: 18% 16px auto; text-align: center; pointer-events: none; }
+  #alerte span { display: inline-block; padding: 4px 16px; border-radius: 8px; background: var(--encre); font-size: 1.75rem; font-weight: 800; }
   #boutons { display: flex; gap: 8px; pointer-events: auto; }
 
   button { min-height: 48px; min-width: 48px; padding: 0 16px; border: 2px solid var(--creme); border-radius: 8px; background: var(--encre); color: var(--creme); font-size: 1.125rem; font-weight: 700; cursor: pointer; }
   button:focus-visible { outline: 4px solid var(--turquoise); outline-offset: 3px; }
-  .principal { background: var(--soleil); border-color: var(--soleil); color: var(--encre); font-size: 1.75rem; min-height: 64px; width: 100%; }
+  .principal { background: var(--soleil); border-color: var(--soleil); color: var(--encre); font-size: 1.75rem; min-height: 64px; }
+  .actions { display: grid; gap: 8px; }
+  .persos { list-style: none; padding: 0; display: grid; gap: 8px; }
+  .persos li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+  .persos canvas { position: static; width: 56px; height: 64px; background: #4a3a82; border-radius: 8px; touch-action: auto; }
+  .persos strong { display: block; }
+  .persos button { min-width: 108px; }
+  .persos [aria-pressed="true"] { background: var(--turquoise); border-color: var(--turquoise); color: var(--encre); }
+  button:disabled { border-style: dashed; color: #c9bfe6; border-color: #8f82bd; cursor: default; }
 
-  .ecran { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 24px 24px max(24px, env(safe-area-inset-bottom)); overflow: auto; }
+  .ecran { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: safe flex-end; align-items: center; padding: 24px 24px max(24px, env(safe-area-inset-bottom)); overflow: auto; }
   .panneau { width: min(100%, 360px); background: rgb(23 15 56 / .94); border-radius: 16px; padding: 24px; display: grid; gap: 16px; }
   h1 { font-size: clamp(3rem, 15vw, 4.5rem); line-height: .9; font-weight: 800; }
   h2 { font-size: 2.25rem; line-height: 1; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; }
   dt { font-weight: 700; color: var(--turquoise); }
-  @media (max-height: 560px) { .ecran { padding-block: 8px; } .ecran { justify-content: safe center; } h1 { font-size: 2.5rem; } .panneau { padding: 16px; gap: 8px; } }
+  @media (max-height: 640px) { .ecran { padding-block: 8px; justify-content: safe center; } .principal { min-height: 48px; }
+    .actions { grid-template-columns: 1fr auto; } h1 { font-size: 2.5rem; } .panneau { padding: 16px; gap: 8px; } }
 </style>
 </head>
 <body>
 <canvas id="toile" aria-label="Piste de course sur les toits" role="img"></canvas>
 
 <header id="hud">
-  <div><p id="score">0</p><p id="pieces">0 pièce</p></div>
+  <div><p id="score">0</p><p id="pieces">0 pièce</p><p id="bonus"></p></div>
   <div id="boutons">
     <button id="son" aria-pressed="true">Son activé</button>
     <button id="pause" hidden>Pause</button>
   </div>
 </header>
+<p id="alerte" role="status"><span id="sens" hidden></span></p>
 
 <main>
   <section class="ecran" id="accueil">
@@ -56,9 +69,10 @@
         <dt>Glisser ← →</dt><dd>changer de voie</dd>
         <dt>Glisser ↑</dt><dd>sauter la barrière</dd>
         <dt>Glisser ↓</dt><dd>passer sous le laser</dd>
+        <dt>Panneau</dt><dd>glisser du côté fléché</dd>
         <dt>Clavier</dt><dd>flèches, P pour la pause</dd>
       </dl>
-      <button class="principal">Jouer</button>
+      <div class="actions"><button class="principal">Jouer</button><button class="voir-persos">Personnages</button></div>
       <p id="record-accueil"></p>
     </div>
   </section>
@@ -74,7 +88,16 @@
     <div class="panneau">
       <h2>Chute !</h2>
       <p id="bilan" role="status"></p>
-      <button class="principal">Rejouer</button>
+      <div class="actions"><button class="principal">Rejouer</button><button class="voir-persos">Personnages</button></div>
+    </div>
+  </section>
+
+  <section class="ecran" id="persos" hidden>
+    <div class="panneau">
+      <h2>Personnages</h2>
+      <p id="cagnotte" role="status"></p>
+      <ul class="persos" id="liste"></ul>
+      <button id="retour">Retour</button>
     </div>
   </section>
 </main>
@@ -91,6 +114,11 @@
   const lire = c => { try { return localStorage.getItem(c); } catch { return null; } };
   const ecrire = (c, v) => { try { localStorage.setItem(c, v); } catch {} };
   let record = Number(lire('record')) || 0;
+  let cagnotte = Math.max(0, Math.floor(Number(lire('cagnotte')) || 0));
+  const possedes = new Set(['nova', ...(lire('persos') || '').split(',')]);
+  let perso = PERSOS.find(p => p.id === lire('perso') && possedes.has(p.id)) || PERSOS[0];
+  let origine = 'accueil';
+  const enPieces = n => `${n}\u00a0pièce${n > 1 ? 's' : ''}`;
   let son = lire('son') !== 'non';
   let audio;
 
@@ -109,10 +137,11 @@
 
   function afficher(nouvel) {
     etat = nouvel;
-    for (const [id, nom] of [['accueil', 'accueil'], ['enpause', 'pause'], ['fin', 'fin']]) $(id).hidden = etat !== nom;
+    for (const [id, nom] of [['accueil', 'accueil'], ['enpause', 'pause'], ['fin', 'fin'], ['persos', 'persos']]) $(id).hidden = etat !== nom;
     $('pause').hidden = etat !== 'course';
+    $('hud').hidden = etat === 'persos';
     if (etat === 'course') document.activeElement.blur();
-    else document.querySelector('.ecran:not([hidden]) .principal').focus();
+    else document.querySelector('.ecran:not([hidden]) :is(.principal, #retour)').focus({ preventScroll: true });
   }
 
   function demarrer() {
@@ -121,6 +150,34 @@
     try { audio ||= new AudioContext(); audio.resume(); } catch {}
     if (etat !== 'pause') partie = Jeu.nouvellePartie();
     afficher('course');
+  }
+
+  function majPersos() {
+    $('cagnotte').textContent = `Vous avez ${enPieces(cagnotte)}.`;
+    $('liste').replaceChildren(...PERSOS.map(p => {
+      const li = document.createElement('li'), vue = document.createElement('canvas');
+      const texte = document.createElement('div'), nom = document.createElement('strong'), bouton = document.createElement('button');
+      vue.width = 112; vue.height = 128; vue.setAttribute('aria-hidden', 'true');
+      dessinerCoureur(vue.getContext('2d'), p, 52, 120, 86);
+      const acquis = possedes.has(p.id), manque = p.prix - cagnotte;
+      nom.textContent = p.nom;
+      texte.append(nom, acquis ? (p.prix ? 'Débloqué' : 'Gratuit') : manque > 0 ? `${cagnotte} sur ${p.prix} pièces` : `${p.prix} pièces`);
+      bouton.textContent = !acquis ? 'Débloquer' : p === perso ? 'Choisi' : 'Choisir';
+      bouton.setAttribute('aria-label', `${bouton.textContent} ${p.nom}`);
+      bouton.disabled = !acquis && manque > 0;
+      if (acquis) bouton.setAttribute('aria-pressed', p === perso);
+      bouton.addEventListener('click', () => {
+        if (!acquis) {
+          cagnotte -= p.prix; possedes.add(p.id);
+          ecrire('cagnotte', cagnotte); ecrire('persos', [...possedes].filter(Boolean).join());
+        }
+        perso = p; ecrire('perso', p.id);
+        majPersos();
+        $('liste').children[PERSOS.indexOf(p)].querySelector('button').focus();
+      });
+      li.append(vue, texte, bouton);
+      return li;
+    }));
   }
 
   const pause = () => { if (etat === 'course') afficher('pause'); };
@@ -136,10 +193,14 @@
     const s = Jeu.score(partie);
     const nouveau = s > record;
     if (nouveau) { record = s; ecrire('record', s); }
-    $('bilan').textContent = `${s} points, ${Math.floor(partie.dist)} m. ` + (nouveau ? 'Nouveau record !' : `Record : ${record}.`);
+    cagnotte += partie.pieces; ecrire('cagnotte', cagnotte);
+    $('bilan').textContent = `${s} points, ${Math.floor(partie.dist)} m. ` + (nouveau ? 'Nouveau record !' : `Record : ${record}.`)
+      + ` ${enPieces(partie.pieces)} dans cette course, ${cagnotte} en tout.`;
     finAffichee = performance.now();
     afficher('fin');
   }
+
+  const ecrireSiChange = (el, texte) => { if (el.textContent !== texte) el.textContent = texte; };
 
   function boucle(t) {
     const dt = Math.min((t - dernier) / 1000, 0.05) || 0;
@@ -147,20 +208,27 @@
     if (etat === 'course') {
       for (const e of Jeu.avancer(partie, dt)) {
         if (e === 'piece') bip(880, 0.09);
+        if (e === 'aimant') bip(660, 0.25, 'triangle');
+        if (e === 'bouclier') bip(520, 0.25, 'triangle');
+        if (e === 'protege') bip(240, 0.3);
+        if (e === 'virage') bip(440, 0.12, 'triangle');
         if (e === 'choc') { bip(90, 0.4, 'sawtooth'); finDepuis = t; etat = 'choc'; $('pause').hidden = true; }
       }
     }
     // Court instant sur l'obstacle avant l'écran de fin, pour voir ce qui a fait tomber.
     if (etat === 'choc' && t - finDepuis > 600) terminer();
-    dessiner(partie, dt, etat === 'course');
-    const s = Jeu.score(partie), n = partie.pieces;
-    if ($('score').textContent !== String(s)) $('score').textContent = s;
-    const texte = `${n} pièce${n > 1 ? 's' : ''}`;
-    if ($('pieces').textContent !== texte) $('pieces').textContent = texte;
+    dessiner(partie, dt, etat === 'course', perso);
+    ecrireSiChange($('score'), String(Jeu.score(partie)));
+    ecrireSiChange($('pieces'), enPieces(partie.pieces));
+    ecrireSiChange($('bonus'), [partie.aimant > 0 && `Aimant ${Math.ceil(partie.aimant)} s`, partie.bouclier && 'Bouclier'].filter(Boolean).join(', '));
+    ecrireSiChange($('sens'), etat === 'course' && Jeu.virageOuvert(partie) ? (partie.virage.sens < 0 ? '← Tournez à gauche' : 'Tournez à droite →') : '');
+    $('sens').hidden = !$('sens').textContent;
     requestAnimationFrame(boucle);
   }
 
   document.querySelectorAll('.principal').forEach(b => b.addEventListener('click', demarrer));
+  document.querySelectorAll('.voir-persos').forEach(b => b.addEventListener('click', () => { origine = etat; majPersos(); afficher('persos'); }));
+  $('retour').addEventListener('click', () => afficher(origine));
   $('pause').addEventListener('click', pause);
   $('son').addEventListener('click', e => { son = !son; ecrire('son', son ? 'oui' : 'non'); majSon(); if (e.detail) $('son').blur(); }); // detail = 0 au clavier : le focus reste
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
@@ -171,6 +239,7 @@
     if (e.key === ' ' && e.target.closest('button')) return;
     if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
       if (etat === 'course') pause(); else if (etat === 'pause') demarrer();
+      else if (etat === 'persos' && e.key === 'Escape') afficher(origine);
     } else if (etat === 'course' && touches[e.key]) {
       e.preventDefault();
       if (!e.repeat) geste(touches[e.key]);
